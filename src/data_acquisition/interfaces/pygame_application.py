@@ -7,6 +7,7 @@ import pygame
 from .application_state import ApplicationState
 from .pygame_input_adapter import PygameInputAdapter
 from .pygame_renderer import PygameRenderer
+from .click_overlay import ClickOverlay
 
 from src.data_acquisition.collection.session_manager import SessionManager
 
@@ -52,6 +53,8 @@ class PygameApplication:
         self.recorder = None
 
         self.renderer = None
+        self.click_overlay = ClickOverlay()
+        self._result_workspace = False
         self.input_adapter = PygameInputAdapter()
 
         self.screen = None
@@ -191,6 +194,10 @@ class PygameApplication:
             if event.type == pygame.QUIT:
                 self._exit()
                 break
+
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_F2:
+                self.click_overlay.toggle()
+                continue
 
             if self.state == ApplicationState.MAIN_MENU:
                 self._handle_menu_event(event)
@@ -359,6 +366,10 @@ class PygameApplication:
         elif self.state == ApplicationState.EPISODE_RESULT:
 
             if time.monotonic() >= self.result_ends_at:
+
+                if self._result_workspace:
+                    self._set_menu_display()
+                    self._result_workspace = False
 
                 if self.session.is_batch_complete():
 
@@ -587,6 +598,7 @@ class PygameApplication:
     def _start_episode(self):
 
         self._set_episode_display()
+        self.click_overlay.reset(self.screen.get_size())
 
         pygame.event.set_grab(True)
         pygame.mouse.set_visible(False)
@@ -656,7 +668,10 @@ class PygameApplication:
         self.episode = None
         self.recorder = None
 
-        self._set_menu_display()
+        # Keep the terminal workspace visible while the final pulse fades.
+        self._result_workspace = self.click_overlay.enabled
+        if not self._result_workspace:
+            self._set_menu_display()
 
         self.result_ends_at = (
             time.monotonic() + self.RESULT_DURATION
@@ -690,6 +705,7 @@ class PygameApplication:
         )
 
         self.event_id += 1
+        self.click_overlay.record(interaction)
 
     def _capture_observation(self):
 
@@ -731,12 +747,13 @@ class PygameApplication:
         state = self.episode.environment.get_state()
 
         self.renderer.render(state)
+        self._draw_click_workspace()
 
-        self.screen.blit(
-            self.renderer.get_surface(),
-            (0, 0)
-        )
+    def _draw_click_workspace(self):
 
+        self.screen.blit(self.renderer.get_surface(), (0, 0))
+        self.click_overlay.draw(self.screen)
+        self.click_overlay.draw_hint(self.screen)
         pygame.display.flip()
 
     # ==================================================
@@ -773,6 +790,14 @@ class PygameApplication:
     # ==================================================
 
     def _draw(self):
+
+        if self.state == ApplicationState.EPISODE_RESULT and self._result_workspace:
+            elapsed = time.monotonic() - (self.result_ends_at - self.RESULT_DURATION)
+            if elapsed < self.click_overlay.DURATION and self.click_overlay.enabled:
+                self._draw_click_workspace()
+                return
+            self._set_menu_display()
+            self._result_workspace = False
 
         self.screen.fill(self.background_color)
 
@@ -1029,7 +1054,7 @@ class PygameApplication:
         )
 
         self._draw_text(
-            "ESC to exit",
+            f"ESC to exit | F2: Click effects {'ON' if self.click_overlay.enabled else 'OFF'}",
             (30, 630),
             color=self.secondary_color
         )

@@ -14,6 +14,7 @@ from src.evaluation.evaluation import (
 )
 
 from src.policies.behavior_cloning import predict_action
+from src.data_acquisition.interfaces.click_overlay import ClickOverlay
 
 
 # ============================================================
@@ -54,7 +55,8 @@ def render_live_episode(
     paused,
     checkpoint_name,
     click_attempts,
-    click_threshold
+    click_threshold,
+    click_overlay
 ):
 
     environment = episode.environment
@@ -91,6 +93,8 @@ def render_live_episode(
         state.target_pos,
         state.target_radius
     )
+
+    click_overlay.draw(workspace)
 
     # Draw cursor.
 
@@ -191,6 +195,7 @@ def render_live_episode(
         ("SPACE - Pause / Resume", None),
         ("R - Restart same scenario", None),
         ("N - New random scenario", None),
+        (f"F2 - Click effects {'ON' if click_overlay.enabled else 'OFF'}", None),
         ("ESC - Exit", None)
     ])
 
@@ -269,6 +274,8 @@ def run_live_policy(
 
     prediction = None
     click_attempts = 0
+    click_overlay = ClickOverlay()
+    click_overlay.reset((width, height))
 
     step = 0
     paused = False
@@ -294,6 +301,9 @@ def run_live_policy(
 
                     elif event.key == pygame.K_SPACE:
                         paused = not paused
+
+                    elif event.key == pygame.K_F2:
+                        click_overlay.toggle()
 
                     elif event.key == pygame.K_r:
                         restart = True
@@ -323,6 +333,7 @@ def run_live_policy(
 
                 prediction = None
                 click_attempts = 0
+                click_overlay.reset((width, height))
 
                 step = 0
                 paused = False
@@ -378,6 +389,7 @@ def run_live_policy(
 
                         if interaction.task_result.attempted:
                             click_attempts += 1
+                            click_overlay.record(interaction)
 
                     step += 1
 
@@ -401,7 +413,8 @@ def run_live_policy(
                 paused,
                 checkpoint_name,
                 click_attempts,
-                click_threshold
+                click_threshold,
+                click_overlay
             )
 
             render_clock.tick(decision_hz)
